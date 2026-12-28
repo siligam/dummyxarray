@@ -127,12 +127,7 @@ ds = from_ncdump_header(header)
 print(ds.dims['time'])  # 365
 ```
 
-If no current size is specified, the dimension size will be `None`:
-
-```python
-# time = UNLIMITED ;  (no current size)
-# ds.dims['time'] will be None
-```
+If no current size is specified, the dimension is left out. Add it yourself with `ds.add_dim("time", 10)`.
 
 ## Working with Imported Datasets
 
@@ -207,17 +202,18 @@ ds = from_ncdump_header(header, record_history=False)
 ### Dimensions
 - ✅ Fixed-size dimensions
 - ✅ UNLIMITED dimensions with current size
-- ✅ UNLIMITED dimensions without size (→ None)
 
 ### Variables
-- ✅ All NetCDF data types (double, float, int, etc.)
+- ✅ All NetCDF data types (double, float, int, etc.), kept as `encoding["dtype"]`
+- ✅ Scalar variables
 - ✅ Multi-dimensional variables
 - ✅ Coordinate variables
 - ✅ Variable attributes
 
 ### Attributes
 - ✅ String attributes
-- ✅ Numeric attributes (int, float)
+- ✅ Numeric attributes (int, float), also with a type such as `1.e+20f`
+- ✅ Text over several lines
 - ✅ Array attributes
 - ✅ Global attributes
 
@@ -282,7 +278,7 @@ print(f"Warnings: {len(result['warnings'])}")
 
 1. **Always validate** - Run `validate_cf()` after importing
 2. **Check coordinates** - Verify coordinate detection is correct
-3. **Handle UNLIMITED** - Be aware of None dimension sizes
+3. **Handle UNLIMITED** - Add the dimension yourself if the header has no current size
 4. **Add encoding** - Set chunks and compression for new data
 5. **Document changes** - Use history tracking for reproducibility
 

@@ -177,7 +177,8 @@ def example_preserve_encoding():
     print("\nPreserved in DummyDataset:")
     print(dummy_ds.variables["temperature"].encoding)
 
-    # Verify it's applied when converting back
+    # Verify it's applied when converting back (this needs data)
+    dummy_ds.populate_with_random_data(seed=42)
     xr_ds_new = dummy_ds.to_xarray()
     print("\nApplied to new xarray.Dataset:")
     print(xr_ds_new["temperature"].encoding)

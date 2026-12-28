@@ -18,18 +18,8 @@ pixi run test
 
 ## Using pip
 
-If you prefer using pip, you can install the dependencies manually:
-
 ```bash
-# Clone the repository
-git clone https://github.com/siligam/dummyxarray.git
-cd dummyxarray
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Install the package in development mode
-pip install -e .
+pip install git+https://github.com/siligam/dummyxarray.git
 ```
 
 ## Verify Installation
@@ -50,6 +40,7 @@ print("Installation successful!")
 - xarray >= 0.19.0
 - pyyaml >= 5.4.0
 - zarr >= 2.10.0
+- cf-xarray >= 0.8.0
 
 ## Development Installation
 

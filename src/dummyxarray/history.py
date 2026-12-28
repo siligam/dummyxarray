@@ -114,7 +114,11 @@ class HistoryMixin:
     @classmethod
     def replay_history(cls, history):
         """
-        Replay a sequence of operations to recreate a dataset.
+        Replay a sequence of operations to recreate a dataset, without its data.
+
+        Only what was done through the methods of the dataset is in the history.
+        Direct changes such as ``ds.attrs["x"] = 1`` or
+        ``ds.variables["t"].assign_attrs(...)`` are not.
 
         Parameters
         ----------
@@ -150,7 +154,9 @@ class HistoryMixin:
 
             func = getattr(ds, op["func"], None)
             if func and callable(func):
-                func(**op["args"])
+                # the history has a placeholder for data, not the data itself
+                args = {k: v for k, v in op["args"].items() if (k, v) != ("data", "<data>")}
+                func(**args)
 
         return ds
 

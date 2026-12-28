@@ -8,6 +8,19 @@ random data based on metadata hints.
 import numpy as np
 
 
+def _as_declared(data, array):
+    """Convert generated numbers to the data type in the encoding, if there is one."""
+    dtype = array.encoding.get("dtype")
+    if dtype is None:
+        return data
+    if dtype in ("str", str):
+        return np.full(np.shape(data), "text", dtype=object)
+    dtype = np.dtype(dtype)
+    if dtype.kind == "S":
+        return np.full(np.shape(data), b"a", dtype=dtype)
+    return np.asarray(data).astype(dtype)
+
+
 class DataGenerationMixin:
     """Mixin providing data generation capabilities."""
 
@@ -46,12 +59,14 @@ class DataGenerationMixin:
         # Populate coordinates
         for coord_name, coord_array in self.coords.items():
             if coord_array.data is None:
-                coord_array.data = self._generate_coordinate_data(coord_name, coord_array)
+                data = self._generate_coordinate_data(coord_name, coord_array)
+                coord_array.data = _as_declared(data, coord_array)
 
         # Populate variables
         for var_name, var_array in self.variables.items():
             if var_array.data is None:
-                var_array.data = self._generate_variable_data(var_name, var_array)
+                data = self._generate_variable_data(var_name, var_array)
+                var_array.data = _as_declared(data, var_array)
 
         return self
 
@@ -166,4 +181,4 @@ class DataGenerationMixin:
             return np.random.uniform(0, 1000, shape)
 
         # Default: standard normal distribution
-        return np.random.randn(*shape)
+        return np.random.standard_normal(shape)

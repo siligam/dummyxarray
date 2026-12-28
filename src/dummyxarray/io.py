@@ -10,6 +10,7 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, TypeVar, Union
 
+import numpy as np
 import yaml
 
 if TYPE_CHECKING:
@@ -19,6 +20,31 @@ if TYPE_CHECKING:
 
 # Type variable for DummyDataset to handle forward references
 D = TypeVar("D", bound="DummyDataset")
+
+
+def _plain(value: Any) -> Any:
+    """Turn tuples, numpy values and dtypes into what YAML and JSON can hold."""
+    if isinstance(value, dict):
+        return {str(k): _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    if isinstance(value, (np.ndarray, np.generic)):
+        return _plain(value.tolist())
+    if isinstance(value, np.dtype):
+        return str(value)
+    if isinstance(value, type):
+        return value.__name__
+    return value
+
+
+def _xarray_encoding(encoding: Dict[str, Any]) -> Dict[str, Any]:
+    """Return a copy for xarray, which wants the type ``str`` for text."""
+    return {k: str if (k, v) == ("dtype", "str") else v for k, v in encoding.items()}
+
+
+def _load_encoding(encoding: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Return the encoding with tuples again, where xarray wants them."""
+    return {k: tuple(v) if isinstance(v, list) else v for k, v in (encoding or {}).items()}
 
 
 class IOMixin:
@@ -57,7 +83,7 @@ class IOMixin:
         # Set default indent if not provided
         if "indent" not in kwargs:
             kwargs["indent"] = 2
-        return json.dumps(self.to_dict(), **kwargs)
+        return json.dumps(_plain(self.to_dict()), **kwargs)
 
     def to_yaml(self):
         """
@@ -68,7 +94,7 @@ class IOMixin:
         str
             YAML representation
         """
-        return yaml.dump(self.to_dict(), sort_keys=False)
+        return yaml.dump(_plain(self.to_dict()), sort_keys=False)
 
     def save_yaml(self, path):
         """
@@ -109,12 +135,18 @@ class IOMixin:
 
         for name, info in spec.get("coordinates", {}).items():
             ds.coords[name] = DummyArray(
-                dims=info["dims"], attrs=info["attrs"], data=None, encoding=info.get("encoding", {})
+                dims=info["dims"],
+                attrs=info["attrs"],
+                data=None,
+                encoding=_load_encoding(info.get("encoding")),
             )
 
         for name, info in spec.get("variables", {}).items():
             ds.variables[name] = DummyArray(
-                dims=info["dims"], attrs=info["attrs"], data=None, encoding=info.get("encoding", {})
+                dims=info["dims"],
+                attrs=info["attrs"],
+                data=None,
+                encoding=_load_encoding(info.get("encoding")),
             )
 
         ds.attrs.update(spec.get("attrs", {}))
@@ -227,11 +259,11 @@ class IOMixin:
         # Apply encodings
         for name, arr in self.variables.items():
             if arr.encoding:
-                ds[name].encoding = arr.encoding
+                ds[name].encoding = _xarray_encoding(arr.encoding)
 
         for name, arr in self.coords.items():
             if arr.encoding:
-                ds[name].encoding = arr.encoding
+                ds[name].encoding = _xarray_encoding(arr.encoding)
 
         return ds
 

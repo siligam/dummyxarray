@@ -5,7 +5,7 @@ DummyDataset objects from NetCDF metadata.
 """
 
 import re
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 
 def parse_ncdump_header(header_text: str) -> Dict[str, Any]:
@@ -83,9 +83,10 @@ def _parse_dimensions(dims_text: str) -> Dict[str, Optional[int]]:
             continue
 
         # Match: name = size ; or name = UNLIMITED ;
-        match = re.match(r"(\w+)\s*=\s*(\w+)", line)
+        match = re.match(rf"({_NAME})\s*=\s*(\w+)", line)
         if match:
             name, size = match.groups()
+            name = _unescape(name)
             if size == "UNLIMITED":
                 # Try to extract current size from comment
                 current_match = re.search(r"//.*\((\d+)\s+currently\)", line)
@@ -96,6 +97,59 @@ def _parse_dimensions(dims_text: str) -> Dict[str, Optional[int]]:
     return dimensions
 
 
+_QUOTED = r'"(?:\\.|[^"\\])*"'
+# a name as ncdump writes it: special characters have a backslash in front
+_NAME = r"(?:\\.|[^\s\\():;=,\"])+"
+
+# netCDF type -> numpy dtype
+_DTYPES = {
+    "byte": "int8",
+    "char": "S1",
+    "short": "int16",
+    "int": "int32",
+    "long": "int32",
+    "int64": "int64",
+    "ubyte": "uint8",
+    "ushort": "uint16",
+    "uint": "uint32",
+    "uint64": "uint64",
+    "float": "float32",
+    "real": "float32",
+    "double": "float64",
+    "string": "str",
+}
+
+
+def _statements(text: str) -> List[str]:
+    """Split at each ``;``, but not inside quotes, and leave out comments."""
+    text = re.sub(rf"({_QUOTED})|//[^\n]*", lambda m: m.group(1) or "", text)
+    parts = re.findall(rf'(?:{_QUOTED}|[^;"])+', text)
+    return [part.strip() for part in parts if part.strip()]
+
+
+def _unescape(text: str) -> str:
+    """Resolve the backslashes that ncdump writes."""
+    special = {"n": "\n", "t": "\t", "r": "\r"}
+    return re.sub(r"\\(.)", lambda m: special.get(m.group(1), m.group(1)), text)
+
+
+def _parse_attribute(statement: str):
+    """Return ``(variable, attribute, value)``, or None if it is not an attribute.
+
+    The variable is ``""`` for a global attribute.
+    """
+    match = re.fullmatch(rf"(?:(\w+)\s+)?({_NAME})?:({_NAME})\s*=\s*(.+)", statement, re.DOTALL)
+    if not match:
+        return None
+    dtype, var_name, attr_name, value = match.groups()
+    if dtype == "string":
+        texts = [_unescape(t[1:-1]) for t in re.findall(_QUOTED, value)]
+        value = texts[0] if len(texts) == 1 else texts
+    else:
+        value = _parse_attribute_value(value)
+    return _unescape(var_name or ""), _unescape(attr_name), value
+
+
 def _parse_variables(vars_text: str) -> Dict[str, Dict[str, Any]]:
     """Parse variables section.
 
@@ -103,31 +157,25 @@ def _parse_variables(vars_text: str) -> Dict[str, Dict[str, Any]]:
         double time(time) ;
             time:units = "days since 2000-01-01" ;
             time:calendar = "gregorian" ;
+        double height ;
         float temperature(time, lat, lon) ;
-            temperature:units = "K" ;
+            temperature:_FillValue = 1.e+20f ;
     """
     variables = {}
-    current_var = None
 
-    for line in vars_text.split("\n"):
-        line = line.strip()
-        if not line or line.startswith("//"):
+    for statement in _statements(vars_text):
+        attribute = _parse_attribute(statement)
+        if attribute:
+            var_name, attr_name, value = attribute
+            if var_name in variables:
+                variables[var_name]["attrs"][attr_name] = value
             continue
-
-        # Variable declaration: type name(dims) ;
-        var_match = re.match(r"(\w+)\s+(\w+)\s*\((.*?)\)", line)
-        if var_match:
-            dtype, name, dims_str = var_match.groups()
-            dims = [d.strip() for d in dims_str.split(",") if d.strip()]
-            current_var = name
-            variables[name] = {"dims": dims, "dtype": dtype, "attrs": {}}
-        # Attribute: var:attr = value ;
-        elif current_var and ":" in line:
-            attr_match = re.match(r"(\w+):(\w+)\s*=\s*(.+?)\s*;", line)
-            if attr_match:
-                var_name, attr_name, attr_value = attr_match.groups()
-                if var_name == current_var:
-                    variables[current_var]["attrs"][attr_name] = _parse_attribute_value(attr_value)
+        # Variable declaration: type name(dims), or type name for a scalar
+        match = re.fullmatch(rf"(\w+)\s+({_NAME})\s*(?:\((.*)\))?", statement, re.DOTALL)
+        if match:
+            dtype, name, dims = match.groups()
+            dims = [_unescape(d.strip()) for d in (dims or "").split(",") if d.strip()]
+            variables[_unescape(name)] = {"dims": dims, "dtype": dtype, "attrs": {}}
 
     return variables
 
@@ -140,47 +188,31 @@ def _parse_global_attributes(text: str) -> Dict[str, Any]:
                 :Conventions = "CF-1.8" ;
                 :title = "Example Data" ;
     """
-    global_attrs = {}
-
     # Find global attributes section
-    match = re.search(r"// global attributes:(.*?)(?=\n\}|$)", text, re.DOTALL)
+    match = re.search(r"// global attributes:(.*?)(?=\n\}|\ndata:|\ngroup:|$)", text, re.DOTALL)
     if not match:
-        return global_attrs
-
-    attrs_text = match.group(1)
-
-    for line in attrs_text.split("\n"):
-        line = line.strip()
-        if not line or line.startswith("//"):
-            continue
-
-        # Match: :attr = value ;
-        attr_match = re.match(r":(\w+)\s*=\s*(.+?)\s*;", line)
-        if attr_match:
-            attr_name, attr_value = attr_match.groups()
-            global_attrs[attr_name] = _parse_attribute_value(attr_value)
-
-    return global_attrs
+        return {}
+    attributes = [_parse_attribute(s) for s in _statements(match.group(1))]
+    return {name: value for var, name, value in filter(None, attributes) if not var}
 
 
 def _parse_attribute_value(value_str: str) -> Any:
     """Parse attribute value from string.
 
     Handles:
-    - Quoted strings: "value"
-    - Numbers: 1.5, 42
+    - Quoted strings: "value", also over several lines
+    - Numbers: 1.5, 42, with the type behind them: 1.e+20f, 3s
     - Arrays: 1.0, 2.0, 3.0
     """
     value_str = value_str.strip()
 
-    # String (quoted)
-    if value_str.startswith('"') and value_str.endswith('"'):
-        return value_str[1:-1]
+    # ncdump breaks a long text after each newline: "one\\n", "two"
+    if value_str.startswith('"'):
+        return "".join(_unescape(t[1:-1]) for t in re.findall(_QUOTED, value_str))
 
     # Array (contains comma)
     if "," in value_str:
-        parts = [p.strip() for p in value_str.split(",")]
-        return [_parse_single_value(p) for p in parts]
+        return [_parse_single_value(p) for p in value_str.split(",")]
 
     # Single value
     return _parse_single_value(value_str)
@@ -190,20 +222,24 @@ def _parse_single_value(value_str: str) -> Any:
     """Parse a single value (number or string)."""
     value_str = value_str.strip()
 
-    # Try integer
-    try:
-        return int(value_str)
-    except ValueError:
-        pass
+    match = re.fullmatch(r"([+-]?\d+)(?:u?(?:b|s|l|ll)|u)?", value_str, re.IGNORECASE)
+    if match:
+        return int(match.group(1))
 
-    # Try float
-    try:
-        return float(value_str)
-    except ValueError:
-        pass
+    # Try float, also 1.e+20f, NaNf and Infinityf
+    for text in (value_str, re.sub(r"[fF]$", "", value_str)):
+        try:
+            return float(text)
+        except ValueError:
+            pass
 
     # Return as string
     return value_str
+
+
+def _encoding(dtype: str) -> Dict[str, str]:
+    """Return the encoding for a netCDF type, empty for a user-defined one."""
+    return {"dtype": _DTYPES[dtype]} if dtype in _DTYPES else {}
 
 
 def from_ncdump_header(header_text: str, record_history: bool = True):
@@ -236,9 +272,9 @@ def from_ncdump_header(header_text: str, record_history: bool = True):
 
     The parser handles:
     - Dimensions (including UNLIMITED)
-    - Variables with dimensions and attributes
+    - Variables with dimensions, attributes and data type (kept in ``encoding``)
     - Global attributes
-    - Common NetCDF data types
+    - Scalar variables
     """
     # Import here to avoid circular dependency
     from dummyxarray import DummyDataset
@@ -271,10 +307,20 @@ def from_ncdump_header(header_text: str, record_history: bool = True):
 
     # Add coordinates
     for coord_name, coord_info in coords.items():
-        ds.add_coord(coord_name, dims=coord_info["dims"], attrs=coord_info["attrs"])
+        ds.add_coord(
+            coord_name,
+            dims=coord_info["dims"],
+            attrs=coord_info["attrs"],
+            encoding=_encoding(coord_info["dtype"]),
+        )
 
     # Add variables
     for var_name, var_info in variables.items():
-        ds.add_variable(var_name, dims=var_info["dims"], attrs=var_info["attrs"])
+        ds.add_variable(
+            var_name,
+            dims=var_info["dims"],
+            attrs=var_info["attrs"],
+            encoding=_encoding(var_info["dtype"]),
+        )
 
     return ds

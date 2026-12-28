@@ -322,6 +322,9 @@ class DummyDataset(
         AttributeError
             If the name is not found in coords or variables
         """
+        # Not there yet while an object is copied or unpickled
+        if name.startswith("_") or name in ("coords", "variables"):
+            raise AttributeError(name)
         # Check coordinates first (like xarray does)
         if name in self.coords:
             return self.coords[name]
@@ -379,7 +382,7 @@ class DummyDataset(
         >>> ds = DummyDataset()
         >>> ds.set_global_attrs(title="My Dataset", institution="DKRZ")
         """
-        self.attrs.update(kwargs)
+        self.assign_attrs(**kwargs)
 
     def assign_attrs(self, **kwargs):
         """

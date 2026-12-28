@@ -85,6 +85,7 @@ def apply_cf_standards(dataset, verbose: bool = False) -> Dict[str, Any]:
     this function will temporarily create dummy arrays just for cf_xarray
     processing, then discard them (keeping only the detected metadata).
     """
+    import cf_xarray  # noqa: F401  (adds the .cf accessor)
     import numpy as np
     import xarray as xr
 
@@ -221,6 +222,7 @@ def validate_cf_metadata(dataset, strict: bool = False) -> Dict[str, Any]:
     >>> result['valid']
     True
     """
+    import cf_xarray  # noqa: F401  (adds the .cf accessor)
     import numpy as np
     import xarray as xr
 
