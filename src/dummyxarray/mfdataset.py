@@ -123,7 +123,7 @@ def _read_file_metadata(filepath: str, concat_dim: str) -> Dict[str, Any]:
     # Open file to read metadata only (don't decode times to preserve units)
     with xr.open_dataset(filepath, decode_times=False) as ds:
         metadata = {
-            "dims": dict(ds.dims),
+            "dims": dict(ds.sizes),
             "coords": {},
             "variables": {},
             "attrs": dict(ds.attrs),

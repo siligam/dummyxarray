@@ -4,6 +4,9 @@
 [![Python Version](https://img.shields.io/badge/python-3.9%2B-blue)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
+> **This project is archived.** I no longer work on it. The code works with xarray 2026.12 and zarr 3.5, and stays here in
+> case a part of it is useful. See [Looking back](#looking-back) for what I would keep and what I would use instead.
+
 **A lightweight xarray-like object for building dataset metadata specifications.**
 
 Define your dataset structure, metadata, and encoding before creating the actual data arrays.
@@ -25,11 +28,7 @@ Perfect for planning datasets, generating templates, and ensuring CF compliance.
 ## Installation
 
 ```bash
-# Using pixi (recommended)
-pixi install
-
-# Using pip
-pip install -r requirements.txt
+pip install git+https://github.com/siligam/dummyxarray.git
 ```
 
 ## Quick Start
@@ -85,6 +84,36 @@ ds.save_intake_catalog("catalog.yaml", name="my_dataset")
 # Import from Intake catalog
 loaded_ds = DummyDataset.from_intake_catalog("catalog.yaml", "my_dataset")
 ```
+
+## Looking back
+
+The idea was to describe a dataset first (dimensions, attributes, data types, chunks), check it, and only then create the
+data. I still like that idea. What I would do differently is keep it small: history, STAC, Intake and multi-file support
+were added later, and other tools do most of that better.
+
+**Worth keeping:** a test file from the header of a real one. `ncdump -h` is enough, the big file can stay where it is:
+
+```python
+from dummyxarray import from_ncdump_header
+
+ds = from_ncdump_header(open("header.txt").read())
+ds.populate_with_random_data(seed=42)
+ds.to_xarray().to_netcdf("test.nc")
+```
+
+The code for it is in `ncdump_parser.py` and `data_generation.py`. The numbers are random: names, types, shapes and
+attributes are right, but cell bounds and two-dimensional latitudes and longitudes make no sense.
+
+**What I would use instead for the rest:**
+
+- structure without data: xarray with dask arrays, or a [Zarr](https://zarr.dev/) store written with `compute=False`
+- CF axes and names: [cf_xarray](https://cf-xarray.readthedocs.io/), and the
+  [compliance checker](https://github.com/ioos/compliance-checker) for real checks. `validate_cf()` here only looks for
+  missing attributes
+- catalogs: [pystac](https://pystac.readthedocs.io/) and [Intake](https://intake.readthedocs.io/)
+
+**Known limits:** the history only has what was done through the methods of the dataset. A direct change such as
+`ds.attrs["x"] = 1` is not in it, so a replay can differ from the original.
 
 ## Use Cases
 

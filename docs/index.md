@@ -1,5 +1,10 @@
 # DummyXarray
 
+!!! warning "This project is archived"
+
+    I no longer work on it. See [Looking back](https://github.com/siligam/dummyxarray#looking-back) for what is worth
+    keeping and what to use instead.
+
 A lightweight xarray-like object for building dataset metadata specifications before creating actual xarray datasets.
 
 ## Overview
@@ -59,7 +64,6 @@ This is particularly useful for:
 ### Architecture
 
 ✅ **Modular design** - Mixin-based architecture for maintainability  
-✅ **Well-tested** - 188 tests with comprehensive coverage  
 ✅ **Type-safe** - Clear API with validation
 
 ## Quick Example
@@ -143,6 +147,4 @@ ds.to_zarr("output.zarr")
 **Phase 1 Complete**: CF compliance, history tracking, and modular architecture  
 **Phase 2 Complete**: Multi-file datasets, time-based grouping, CF standards  
 **Phase 3 Complete**: STAC catalog support, spatial metadata, geospatial workflows  
-**Future**: CMIP table integration and spatial grouping
-
-Contributions and feedback are welcome!
+**Archived** in December 2026, no further phases are planned.

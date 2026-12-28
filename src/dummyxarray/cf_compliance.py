@@ -5,6 +5,8 @@ This module provides mixins for CF convention validation and automatic
 axis detection (X/Y/Z/T) based on coordinate metadata.
 """
 
+import re
+
 
 class CFComplianceMixin:
     """Mixin providing CF compliance and axis detection capabilities."""
@@ -95,8 +97,7 @@ class CFComplianceMixin:
         units = coord.attrs.get("units", "").lower()
 
         # Time axis patterns
-        time_patterns = ["since", "days", "hours", "minutes", "seconds"]
-        if any(pattern in units for pattern in time_patterns):
+        if "since" in units or units in ["days", "hours", "minutes", "seconds"]:
             return "T"
 
         # Longitude patterns
@@ -109,31 +110,19 @@ class CFComplianceMixin:
 
         # Vertical coordinate patterns
         vertical_units = ["pa", "hpa", "mbar", "bar", "m", "km", "level", "sigma", "eta"]
-        if any(units.startswith(u) for u in vertical_units):
+        if units in vertical_units:
             return "Z"
 
-        # Check coordinate name patterns (common conventions)
-        name_lower = name.lower()
-
-        # X-axis patterns
-        x_patterns = ["lon", "longitude", "x", "i", "ni", "xc"]
-        if any(name_lower.startswith(p) or name_lower == p for p in x_patterns):
-            return "X"
-
-        # Y-axis patterns
-        y_patterns = ["lat", "latitude", "y", "j", "nj", "yc"]
-        if any(name_lower.startswith(p) or name_lower == p for p in y_patterns):
-            return "Y"
-
-        # Z-axis patterns
-        z_patterns = ["lev", "level", "plev", "height", "depth", "alt", "z", "k", "nk"]
-        if any(name_lower.startswith(p) or name_lower == p for p in z_patterns):
-            return "Z"
-
-        # T-axis patterns
-        t_patterns = ["time", "t", "date"]
-        if any(name_lower.startswith(p) or name_lower == p for p in t_patterns):
-            return "T"
+        # Check coordinate name patterns (common conventions): "lat", "lat_2" and
+        # "plev19", but not "late"; single letters only alone or numbered
+        for axis, words, letters in [
+            ("X", "longitude|lon|xc|ni", "xi"),
+            ("Y", "latitude|lat|yc|nj", "yj"),
+            ("Z", "level|lev|plev|height|depth|altitude|alt|nk", "zk"),
+            ("T", "time|date", "t"),
+        ]:
+            if re.match(rf"({words})(?![a-z])|[{letters}]\d*$", name.lower()):
+                return axis
 
         return None
 
